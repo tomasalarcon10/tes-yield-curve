@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TES Yield Curve</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js"></script>
+<style>
+  :root { --ink:#1F2430; --muted:#5B6475; --grid:#E3E7EE; --teal:#00798C; --orange:#D9822B; --red:#B3412E; --bg:#F6F7F9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Calibri, "Segoe UI", Carlito, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:14px 24px; background:#fff; border-bottom:1px solid var(--grid); } header h1 { font-size:20px; margin:0; } header .sub { color:var(--muted); font-size:13px; }
+  main { padding:18px 24px; max-width:1500px; margin:0 auto; }
+  .card { background:#fff; border:1px solid var(--grid); border-radius:10px; padding:16px 20px; margin-bottom:18px; }
+  h3 { font-size:15px; margin:0 0 10px; }
+  .grid2 { display:grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); gap:18px; }
+  .row { display:flex; gap:12px; align-items:center; } input[type=range] { flex:1; accent-color: var(--teal); }
+  button { font:inherit; font-size:14px; padding:6px 14px; border-radius:6px; border:1px solid var(--teal); background:var(--teal); color:#fff; cursor:pointer; }
+  .date { font-size:22px; font-weight:700; color:var(--teal); min-width:170px; }
+  .kpis { display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; margin-top:10px; }
+  .kpi { border:1px solid var(--grid); border-radius:8px; padding:8px 12px; } .kpi .l { font-size:12px; color:var(--muted); } .kpi .v { font-size:20px; font-weight:700; }
+  p.t { font-size:14.5px; line-height:1.5; margin:6px 0; } .note { color:var(--muted); font-size:12.5px; }
+  @media (max-width: 1100px) { .grid2 { grid-template-columns: 1fr; } .kpis { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>How has Colombia's TES curve moved, and what does it anticipate?</h1><div class="sub" id="sub"></div></header>
+<main>
+  <div class="card"><div class="row"><button id="play">Play</button><span class="date" id="date"></span><input type="range" id="m" min="0" step="1"></div>
+    <div class="kpis" id="kpis"></div></div>
+  <div class="grid2">
+    <div class="card"><h3>The curve that month</h3><div id="curve" style="height:400px"></div>
+      <p class="note">Nelson-Siegel zero-coupon curves rebuilt from Banco de la República's 1, 5 and 10-year points (dots). Dashed: the 1-year rate implied for each future year (forwards).</p></div>
+    <div class="card"><h3>Breakeven inflation by maturity</h3><div id="be" style="height:400px"></div>
+      <p class="note">Inflation that equalizes nominal and UVR (inflation-linked) TES. It includes an inflation risk premium, so it is an upper-biased read of expectations.</p></div>
+  </div>
+  <div class="card"><h3>What the curve anticipates today, and how well it has done</h3><div id="read"></div></div>
+</main>
+<script>/*ENGINE_JS*/</script>
+<script>
+const DATA = /*DATA*/null;
+const C = window.Curve, D = DATA.data, LAM = D.lambda, N = D.months.length;
+const COL = { ink:"#1F2430", muted:"#5B6475", grid:"#E3E7EE", teal:"#00798C", orange:"#D9822B", red:"#B3412E" };
+const MATS = Array.from({ length: 60 }, (_, i) => 0.25 + i * (14.75 / 59));
+const f2 = v => v == null ? "n/a" : v.toFixed(2) + "%";
+const LAY = extra => Object.assign({ margin: { l: 50, r: 10, t: 10, b: 45 }, font: { family: "Calibri, Arial", size: 12, color: COL.ink }, paper_bgcolor: "rgba(0,0,0,0)",
+  plot_bgcolor: "rgba(0,0,0,0)", legend: { orientation: "h", y: -0.2 } }, extra);
+const CFG = { displayModeBar: false, responsive: true };
+const MONTH = s => new Date(s + "-15").toLocaleString("en-US", { month: "long", year: "numeric" });
+function at(k) {
+  const g = c => [D[c + "_1y"][k], D[c + "_5y"][k], D[c + "_10y"][k]];
+  const yc = g("cop"), yu = g("uvr");
+  const fc = yc.every(v => v != null) ? C.factors(...yc, LAM) : null, fu = yu.every(v => v != null) ? C.factors(...yu, LAM) : null;
+  return { yc, yu, fc, fu };
+}
+function show(k) {
+  const { yc, yu, fc, fu } = at(k);
+  document.getElementById("date").textContent = MONTH(D.months[k]);
+  document.getElementById("m").value = k;
+  const tr = [];
+  if (fc) tr.push({ x: MATS, y: MATS.map(t => C.ea(C.yieldAt(fc, t, LAM))), line: { color: COL.teal, width: 3 }, name: "Peso TES" },
+    { x: [1, 5, 10], y: yc, mode: "markers", marker: { color: COL.teal, size: 9 }, showlegend: false },
+    { x: Array.from({ length: 10 }, (_, i) => i + 0.5), y: Array.from({ length: 10 }, (_, i) => C.ea(C.forward(fc, i, i + 1, LAM))), line: { color: COL.ink, dash: "dot" }, name: "Implied 1-year rate" });
+  if (fu) tr.push({ x: MATS, y: MATS.map(t => C.ea(C.yieldAt(fu, t, LAM))), line: { color: COL.orange, width: 3 }, name: "UVR TES (real)" },
+    { x: [1, 5, 10], y: yu, mode: "markers", marker: { color: COL.orange, size: 9 }, showlegend: false });
+  if (D.policy_rate[k] != null) tr.push({ x: [0], y: [D.policy_rate[k]], mode: "markers", marker: { color: COL.red, size: 12, symbol: "diamond" }, name: "Policy rate" });
+  Plotly.react("curve", tr, LAY({ xaxis: { title: "Maturity (years)", gridcolor: COL.grid, range: [0, 15] }, yaxis: { title: "%", gridcolor: COL.grid, range: [-1, 18] } }), CFG);
+  const be = fc && fu ? MATS.map(t => C.breakeven(C.ea(C.yieldAt(fc, t, LAM)), C.ea(C.yieldAt(fu, t, LAM)))) : [];
+  Plotly.react("be", [{ x: MATS, y: be, line: { color: COL.teal, width: 3 }, name: "Breakeven" },
+    { x: [0, 15], y: [3, 3], line: { color: COL.muted, dash: "dot" }, name: "Target 3%" },
+    { x: [0], y: [D.inflation[k]], mode: "markers", marker: { color: COL.orange, size: 12, symbol: "diamond" }, name: "Inflation that month" }],
+    LAY({ xaxis: { title: "Maturity (years)", gridcolor: COL.grid, range: [0, 15] }, yaxis: { title: "%", gridcolor: COL.grid, range: [-2, 14] } }), CFG);
+  document.getElementById("kpis").innerHTML = [["1-year TES", f2(yc[0])], ["10-year TES", f2(yc[2])], ["Policy rate", f2(D.policy_rate[k])],
+    ["Inflation", f2(D.inflation[k])], ["10y minus 1y", yc[0] != null && yc[2] != null ? (yc[2] - yc[0]).toFixed(2) + " pts" : "n/a"],
+    ["1-year breakeven", fc && fu ? f2(C.breakeven(yc[0], yu[0])) : "n/a"], ["10-year breakeven", fc && fu ? f2(C.breakeven(yc[2], yu[2])) : "n/a"],
+    ["1-year rate in a year", fc ? f2(C.ea(C.forward(fc, 1, 2, LAM))) : "n/a"]].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join("");
+}
+let timer = null;
+document.getElementById("play").onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; document.getElementById("play").textContent = "Play"; return; }
+  let k = +document.getElementById("m").value; if (k >= N - 1) k = 0;
+  document.getElementById("play").textContent = "Pause";
+  timer = setInterval(() => { show(k); k++; if (k >= N) { clearInterval(timer); timer = null; document.getElementById("play").textContent = "Play"; } }, 90);
+};
+const sl = document.getElementById("m"); sl.max = N - 1; sl.oninput = e => show(+e.target.value);
+const n = DATA.now, T = DATA.tests;
+document.getElementById("read").innerHTML = `<p class="t"><b>Today (${n.date}):</b> the 1-year TES yields ${f2(n.cop["1y"])}, ${(n.cop["1y"] - n.policy_rate).toFixed(2)} points above the ${f2(n.policy_rate)} policy rate, and the curve implies a 1-year rate of ${f2(n.fwd_1y1y)} a year from now: <b>no cuts priced for the next year</b>. Breakevens put inflation at ${f2(n.breakeven["1y"])} over one year and ${f2(n.breakeven["5y5y"])} five years out, against ${f2(n.inflation)} now and a ${n.target}% target.</p>
+<p class="t"><b>Track record (monthly, ${T.breakeven.first_month} on):</b> the gap between the 1-year TES and the policy rate anticipated the next 12 months of policy (slope ${T.short_end.regression.beta.toFixed(2)}, R² ${T.short_end.regression.r2.toFixed(2)}, direction right ${(T.short_end.direction_hit_rate * 100).toFixed(0)}% of the time when the gap exceeded half a point).
+The 1-year breakeven beat both current inflation and the 3% target as a forecast of inflation a year later (error ${T.breakeven.rmse_breakeven.toFixed(2)} vs ${T.breakeven.rmse_current_inflation.toFixed(2)} and ${T.breakeven.rmse_target.toFixed(2)} points), though it ran ${T.breakeven.mean_error.toFixed(1)} points below what happened on average.
+Forward rates were the weak spot: they overstated the future 1-year rate by ${(-T.forward_rate.mean_error_forward).toFixed(1)} points on average and did worse than assuming no change (${T.forward_rate.rmse_forward.toFixed(2)} vs ${T.forward_rate.rmse_random_walk.toFixed(2)}), the mark of a term premium.</p>`;
+document.getElementById("sub").textContent = `Banco de la República's TES zero-coupon curve, monthly from ${MONTH(D.months[0])} to ${MONTH(D.months[N - 1])}. Drag the slider or press Play.`;
+show(N - 1);
+</script>
+</body>
+</html>
